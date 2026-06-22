@@ -102,29 +102,24 @@ app.post('/api/generate-questions', async (req, res) => {
     const mode = game_mode || "normal";
     const diff = difficulty || "medium";
 
-    let activeAi = ai;
-
-    // Direct support for multiple rotated client-side keys passed in request payload
-    if (client_api_keys && Array.isArray(client_api_keys) && client_api_keys.length > 0) {
-      const cleanKeys = client_api_keys.map((k: any) => String(k).trim()).filter(Boolean);
-      if (cleanKeys.length > 0) {
-        // Rotate keys: pick one at random
-        const chosenKey = cleanKeys[Math.floor(Math.random() * cleanKeys.length)];
-        activeAi = new GoogleGenAI({
-          apiKey: chosenKey,
-          httpOptions: {
-            headers: {
-              'User-Agent': 'aistudio-build',
-            },
-          },
-        });
-      }
+    // Chuẩn bị danh sách API Keys bao gồm env key và client-side keys được truyền lên
+    const allKeys: string[] = [];
+    if (process.env.GEMINI_API_KEY) {
+      allKeys.push(process.env.GEMINI_API_KEY);
+    }
+    if (client_api_keys && Array.isArray(client_api_keys)) {
+      client_api_keys.forEach((k: any) => {
+        const val = String(k).trim();
+        if (val && !allKeys.includes(val)) {
+          allKeys.push(val);
+        }
+      });
     }
 
-    if (!activeAi) {
+    if (allKeys.length === 0) {
       return res.status(500).json({
         success: false,
-        error: "Hệ thống chưa cấu hình GEMINI_API_KEY. Vui lòng thêm API Key của bạn trong phần Cài đặt nâng cao của ứng dụng để chơi game mượt mà!"
+        error: "Hệ thống chưa cấu hình bất kỳ GEMINI_API_KEY nào. Vui lòng thêm API Key trong phần Cài đặt nâng cao để chơi game mượt mà!"
       });
     }
 
@@ -179,61 +174,117 @@ Nếu chủ đề yêu cầu về phân số (Fraction), tất cả câu hỏi p
   ]
 }`;
 
-    const response = await activeAi.models.generateContent({
-      model: "gemini-3.5-flash",
-      contents: prompt,
-      config: {
-        systemInstruction,
-        temperature: 0.8,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            metadata: {
-              type: Type.OBJECT,
-              properties: {
-                grade: { type: Type.STRING },
-                topic: { type: Type.STRING },
-                difficulty: { type: Type.STRING },
-                game_mode: { type: Type.STRING },
-                language: { type: Type.STRING }
-              },
-              required: ["grade", "topic", "difficulty", "game_mode", "language"]
-            },
-            questions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.INTEGER },
-                  grade: { type: Type.INTEGER },
-                  topic: { type: Type.STRING },
-                  difficulty: { type: Type.STRING },
-                  question: { type: Type.STRING },
-                  choices: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  },
-                  correct_answer: { type: Type.STRING },
-                  explanation: { type: Type.STRING },
-                  reward_points: { type: Type.INTEGER },
-                  time_limit_seconds: { type: Type.INTEGER }
-                },
-                required: ["id", "grade", "topic", "difficulty", "question", "choices", "correct_answer", "explanation", "reward_points", "time_limit_seconds"]
-              }
-            }
-          },
-          required: ["metadata", "questions"]
-        }
-      }
-    });
-
-    const text = response.text;
-    if (!text) {
-      throw new Error("Không nhận được phản hồi từ AI Model.");
+    // Xáo trộn danh sách keys ngẫu nhiên (Fisher-Yates shuffle) để phân phối tải
+    const shuffledKeys = [...allKeys];
+    for (let i = shuffledKeys.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledKeys[i], shuffledKeys[j]] = [shuffledKeys[j], shuffledKeys[i]];
     }
 
-    const data = JSON.parse(text);
+    let responseText: string | null = null;
+    let successKeyIndex = -1;
+    let successModelUsed = "";
+    const errors: string[] = [];
+
+    // Duyệt qua từng key để tìm key hoạt động tốt nhất
+    for (let kIdx = 0; kIdx < shuffledKeys.length; kIdx++) {
+      const activeKey = shuffledKeys[kIdx];
+      const shortenedKeyForLog = activeKey.substring(0, 8) + "..." + activeKey.substring(activeKey.length - 4);
+      
+      const activeAi = new GoogleGenAI({
+        apiKey: activeKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      // Thử dùng model tối tân hoặc model fallback thông dụng để tối ưu hoá khả năng sống sót của cuộc gọi
+      const modelsToTry = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"];
+      
+      let keySucceeded = false;
+      for (const modelToTry of modelsToTry) {
+        try {
+          console.log(`[Rotator] Thử dùng Key #${kIdx + 1} (${shortenedKeyForLog}) với Model: ${modelToTry}...`);
+          const response = await activeAi.models.generateContent({
+            model: modelToTry,
+            contents: prompt,
+            config: {
+              systemInstruction,
+              temperature: 0.8,
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  metadata: {
+                    type: Type.OBJECT,
+                    properties: {
+                      grade: { type: Type.STRING },
+                      topic: { type: Type.STRING },
+                      difficulty: { type: Type.STRING },
+                      game_mode: { type: Type.STRING },
+                      language: { type: Type.STRING }
+                    },
+                    required: ["grade", "topic", "difficulty", "game_mode", "language"]
+                  },
+                  questions: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        id: { type: Type.INTEGER },
+                        grade: { type: Type.INTEGER },
+                        topic: { type: Type.STRING },
+                        difficulty: { type: Type.STRING },
+                        question: { type: Type.STRING },
+                        choices: {
+                          type: Type.ARRAY,
+                          items: { type: Type.STRING }
+                        },
+                        correct_answer: { type: Type.STRING },
+                        explanation: { type: Type.STRING },
+                        reward_points: { type: Type.INTEGER },
+                        time_limit_seconds: { type: Type.INTEGER }
+                      },
+                      required: ["id", "grade", "topic", "difficulty", "question", "choices", "correct_answer", "explanation", "reward_points", "time_limit_seconds"]
+                    }
+                  }
+                },
+                required: ["metadata", "questions"]
+              }
+            }
+          });
+
+          if (response && response.text) {
+            responseText = response.text;
+            successKeyIndex = kIdx;
+            successModelUsed = modelToTry;
+            keySucceeded = true;
+            console.log(`[Rotator] Key #${kIdx + 1} (${shortenedKeyForLog}) thành công rực rỡ với Model: ${modelToTry}`);
+            break;
+          }
+        } catch (err: any) {
+          const errMsg = err?.message || String(err);
+          console.warn(`[Rotator] Thử nghiệm thất bại với Model ${modelToTry} bằng Key #${kIdx + 1}: ${errMsg}`);
+          errors.push(`Key #${kIdx + 1} (${shortenedKeyForLog}) [Model ${modelToTry}]: ${errMsg}`);
+        }
+      }
+
+      if (keySucceeded) {
+        break;
+      }
+    }
+
+    if (!responseText) {
+      console.error("[Rotator] Toàn bộ danh sách các API Key được thử đều thất bại.");
+      return res.status(500).json({
+        success: false,
+        error: `Tất cả các API Key của bạn đều không khả dụng hoặc bị lỗi giới hạn. Nhật ký chi tiết lỗi:\n${errors.join("\n")}`
+      });
+    }
+
+    const data = JSON.parse(responseText);
 
     // Save the generated questions to dynamic JSON in data/questions
     const safeTopicName = topic.toLowerCase()

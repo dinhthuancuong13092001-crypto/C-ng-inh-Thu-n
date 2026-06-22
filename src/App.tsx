@@ -10,6 +10,7 @@ import { Question, QuestionSet, ScoreRecord, FileTreeNode } from './types.ts';
 import { SpaceMathDefenderCanvas, parseAndRenderMath } from './components/SpaceMathDefenderCanvas.tsx';
 import { MathRacingCanvas } from './components/MathRacingCanvas.tsx';
 import { SnakeMathCanvas } from './components/SnakeMathCanvas.tsx';
+import { ZombieMathSurvivalCanvas } from './components/ZombieMathSurvivalCanvas.tsx';
 
 // Coordinated topics matching Python settings file
 const TOPICS_CONFIG: Record<string, string[]> = {
@@ -1096,9 +1097,6 @@ export default function App() {
     count: number,
     mode: string
   ) => {
-    // Standard recommended model for general reasoning / speedy generation
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-
     const systemInstructionText = `Bạn là MathGame AI Generator, chuyên gia tinh hoa về giáo dục toán học tiểu học và trung học.
 Nhiệm vụ tối thượng của bạn là xây dựng bộ câu hỏi bám sát 100% theo đúng chủ đề "${targetTopic}" yêu cầu.
 Yêu cầu bắt buộc tuyệt đối:
@@ -1209,26 +1207,40 @@ Cấu trúc JSON bắt buộc:
       }
     };
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(payload)
-    });
+    const modelsToTry = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-3.5-flash"];
+    let lastError: Error | null = null;
 
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Google API Error (${response.status}): ${errText}`);
+    for (const modelName of modelsToTry) {
+      try {
+        console.log(`[ClientRotator] Thử sinh câu hỏi qua client-side model: ${modelName}...`);
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+          const errText = await response.text();
+          throw new Error(`Google API Model ${modelName} Error (${response.status}): ${errText}`);
+        }
+
+        const jsonResult = await response.json();
+        const candidateText = jsonResult.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!candidateText) {
+          throw new Error(`Không giải mã được cấu trúc phản hồi từ model ${modelName}`);
+        }
+
+        return JSON.parse(candidateText.trim());
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`[ClientRotator] Gặp lỗi với model ${modelName}:`, err);
+      }
     }
 
-    const jsonResult = await response.json();
-    const candidateText = jsonResult.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!candidateText) {
-      throw new Error("Không giải mã được cấu trúc phản hồi từ máy chủ Google Gemini.");
-    }
-
-    return JSON.parse(candidateText.trim());
+    throw lastError || new Error("Tất cả các model Gemini đều không phản hồi với key của bạn.");
   };
 
   // Trigger AI Question Generation using Gemini API
@@ -1958,6 +1970,27 @@ Cấu trúc JSON bắt buộc:
                 />
               ) : selectedGame === 'snake' ? (
                 <SnakeMathCanvas
+                  activeQuestionPart={activeQuestionPart}
+                  streakCount={streakCount}
+                  setStreakCount={setStreakCount}
+                  scoreCount={scoreCount}
+                  setScoreCount={setScoreCount}
+                  wrongCount={wrongCount}
+                  setWrongCount={setWrongCount}
+                  correctCount={correctCount}
+                  setCorrectCount={setCorrectCount}
+                  gameOver={gameOver}
+                  setGameOver={setGameOver}
+                  registerAnswerSelection={(choice) => registerAnswerSelection(choice)}
+                  gameExplanation={gameExplanation}
+                  setGameExplanation={setGameExplanation}
+                  onNext={() => fetchNextQuestion([...answeredIds])}
+                  customQuestionTime={questionTimeLimit}
+                  fontSize={fontSize}
+                  isFullscreen={isFullscreen}
+                />
+              ) : selectedGame === 'zombie' ? (
+                <ZombieMathSurvivalCanvas
                   activeQuestionPart={activeQuestionPart}
                   streakCount={streakCount}
                   setStreakCount={setStreakCount}

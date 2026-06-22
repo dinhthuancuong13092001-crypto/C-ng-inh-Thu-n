@@ -75,7 +75,7 @@ class GeminiClient:
             print(f"Failed to clear key file: {e}")
 
     def generate_content(self, system_instruction: str, prompt: str) -> Optional[str]:
-        """Calls Gemini API with rotative keys."""
+        """Calls Gemini API with dynamic rotative key list and multiple fallback models."""
         if not SDK_AVAILABLE:
             print("Google Generative AI SDK is not installed.")
             return None
@@ -84,27 +84,58 @@ class GeminiClient:
         if not self.api_keys:
             print("No Gemini API Keys found. Please configure them.")
             return None
+
+        # Clean duplicates from keys
+        unique_keys = list(set([k.strip() for k in self.api_keys if k.strip()]))
+        if not unique_keys:
+            print("No valid API Keys available after cleaning.")
+            return None
+
+        # Work on a shuffled copy to distribute load
+        shuffled_keys = list(unique_keys)
+        random.shuffle(shuffled_keys)
+
+        models_to_try = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-3.5-flash"]
+        errors = []
+
+        # Loop through each key and try to call the API
+        for i, key in enumerate(shuffled_keys):
+            short_key = key[:8] + "..." + key[-4:] if len(key) > 12 else key
+            print(f"[PythonRotator] Trying Key #{i+1} ({short_key})...")
             
-        # Rotate: pick one randomly
-        chosen_key = random.choice(self.api_keys)
-        try:
-            genai.configure(api_key=chosen_key)
-            
-            # Use 'gemini-2.5-flash' for maximum reliability and speed
-            model = genai.GenerativeModel(
-                model_name="gemini-2.5-flash",
-                generation_config={
-                    "temperature": 0.8,
-                    "top_p": 0.95,
-                    "response_mime_type": "application/json"
-                },
-                system_instruction=system_instruction
-            )
-            
-            response = model.generate_content(prompt)
-            if response and response.text:
-                return response.text
-        except Exception as e:
-            print(f"Error calling Gemini with key ({chosen_key[:6]}...): {e}")
+            try:
+                genai.configure(api_key=key)
+                
+                # For each key, try different models
+                for model_name in models_to_try:
+                    try:
+                        print(f"  -> Sending request with model: {model_name}")
+                        model = genai.GenerativeModel(
+                            model_name=model_name,
+                            generation_config={
+                                "temperature": 0.8,
+                                "top_p": 0.95,
+                                "response_mime_type": "application/json"
+                            },
+                            system_instruction=system_instruction
+                        )
+                        
+                        response = model.generate_content(prompt)
+                        if response and response.text:
+                            print(f"  [SUCCESS] Successfully generated content using Key #{i+1} with Model: {model_name}")
+                            return response.text
+                    except Exception as model_err:
+                        err_str = str(model_err)
+                        print(f"  [Model Failed] Model {model_name} failed: {err_str}")
+                        errors.append(f"Key #{i+1} ({short_key}) [Model {model_name}]: {err_str}")
+            except Exception as key_err:
+                err_str = str(key_err)
+                print(f"  [Key Configuration Failed] {err_str}")
+                errors.append(f"Key #{i+1} ({short_key}) Config error: {err_str}")
+
+        print(f"[PythonRotator ERROR] All API keys and model options failed to generate questions.")
+        print("Detail log:")
+        for err in errors:
+            print(f" - {err}")
             
         return None
