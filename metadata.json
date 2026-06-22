@@ -1,0 +1,6 @@
+{
+  "name": "Math Game App",
+  "description": "Hệ thống game học toán và thiết kế phần mềm giáo dục tích hợp AI Gemini dành cho học sinh tiểu học và THCS",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

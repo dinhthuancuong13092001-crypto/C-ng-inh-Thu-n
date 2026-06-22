@@ -1,0 +1,4 @@
+pygame>=2.5.0
+google-generativeai>=0.8.0
+python-dotenv>=1.0.1
+pathlib>=1.0.1
