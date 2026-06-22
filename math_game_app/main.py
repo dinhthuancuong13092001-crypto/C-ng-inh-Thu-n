@@ -28,6 +28,7 @@ from games.quiz_battle import QuizBattle
 # GUI Widget imports
 from ui.button import Button
 from ui.input_box import InputBox
+from ai.gemini_client import GeminiClient
 
 class MathGameApp:
     def __init__(self):
@@ -53,6 +54,10 @@ class MathGameApp:
         
         # Default name input
         self.name_input = InputBox(SCREEN_WIDTH // 2 - 120, 140, 240, 40, "Hiếu Học")
+        
+        # API Keys management
+        self.gemini_client = GeminiClient()
+        self.api_key_input = InputBox(130, 450, 540, 40, "", max_chars=80)
         
         # Fonts
         self.font_title = pygame.font.SysFont("Arial", 38, bold=True)
@@ -94,11 +99,22 @@ class MathGameApp:
             # Source question toggler
             self.buttons.append(Button(420, 435, 130, 36, f"Nguồn: {self.question_source}", bg_color=COLOR_CARD, action=self.toggle_source))
 
+            # Manage API Keys button
+            self.buttons.append(Button(420, 500, 160, 36, "Quản lý API Keys", bg_color=(99, 74, 153), action=lambda: self.set_state("API_KEYS_MENU")))
+
             # Navigation buttons
             self.buttons.append(Button(60, 600, 220, 44, "Bảng Điểm Kỷ Lục", bg_color=(43, 76, 89), action=lambda: self.set_state("RANKINGS")))
             self.buttons.append(Button(300, 600, 160, 44, "Thoát Hệ Thống", bg_color=COLOR_DANGER, action=self.exit_app))
 
         elif self.state == "RANKINGS":
+            self.buttons.append(Button(SCREEN_WIDTH // 2 - 100, 640, 200, 44, "Quay lại Menu", bg_color=COLOR_CARD, action=lambda: self.set_state("MAIN_MENU")))
+
+        elif self.state == "API_KEYS_MENU":
+            # Add Key button
+            self.buttons.append(Button(700, 450, 160, 40, "Thêm API Key", bg_color=COLOR_SUCCESS, action=self.add_api_key))
+            # Delete all Keys button
+            self.buttons.append(Button(130, 520, 200, 40, "Xóa toàn bộ Keys", bg_color=COLOR_DANGER, action=self.clear_api_keys))
+            # Back to main menu
             self.buttons.append(Button(SCREEN_WIDTH // 2 - 100, 640, 200, 44, "Quay lại Menu", bg_color=COLOR_CARD, action=lambda: self.set_state("MAIN_MENU")))
 
     def toggle_grade(self) -> None:
@@ -139,9 +155,35 @@ class MathGameApp:
         self.score_manager.player_name = player
 
         # Seek dynamic math questions
-        success = self.question_manager.load_matching_questions(self.selected_grade, self.selected_topic)
+        success = False
+        if self.question_source == "AI Gemini":
+            print(f"Loading dynamic AI questions on the fly with custom API keys...")
+            try:
+                from ai.ai_question_generator import AIQuestionGenerator
+                generator = AIQuestionGenerator()
+                generator.client.load_keys()
+                if not generator.client.api_keys:
+                    print("No API keys found. Please set them in Settings first.")
+                else:
+                    filename = generator.generate_and_save(
+                        grade=self.selected_grade,
+                        topic=self.selected_topic,
+                        difficulty=self.selected_difficulty,
+                        question_count=10,
+                        game_mode=self.selected_mode
+                    )
+                    if filename:
+                        success = self.question_manager.load_questions_from_file(filename)
+                        if success:
+                            print(f"AI Gemini Generation Successful: loaded {filename}")
+            except Exception as e:
+                print(f"AI Gemini Generation failed: {e}")
+
+        # Fallback to local files if not using AI or AI failed
         if not success:
-            print("Failed to find localized files - falling back to default question matrix")
+            success = self.question_manager.load_matching_questions(self.selected_grade, self.selected_topic)
+            if not success:
+                print("Failed to find localized files - falling back to default question matrix")
 
         # Launching game runner loop
         game = None
@@ -217,6 +259,8 @@ class MathGameApp:
                             self.toggle_topic(-1)
                         elif event.key == pygame.K_DOWN:
                             self.toggle_topic(1)
+                elif self.state == "API_KEYS_MENU":
+                    self.api_key_input.handle_event(event)
 
                 for btn in self.buttons:
                     btn.handle_event(event)
@@ -338,6 +382,71 @@ class MathGameApp:
 
             for btn in self.buttons:
                 btn.draw(self.screen)
+
+        elif self.state == "API_KEYS_MENU":
+            # State block for custom registered API keys
+            board_rect = pygame.Rect(100, 140, SCREEN_WIDTH - 200, 480)
+            pygame.draw.rect(self.screen, COLOR_CARD, board_rect, border_radius=10)
+            pygame.draw.rect(self.screen, COLOR_ACCENT, board_rect, width=2, border_radius=10)
+            
+            title_r = self.font_subtitle.render("🔑 QUẢN LÝ DANH SÁCH API KEYS - OFFLINE/EXE MODE", True, COLOR_WARNING)
+            self.screen.blit(title_r, (SCREEN_WIDTH // 2 - title_r.get_width() // 2, 160))
+
+            desc_text = [
+                "Để chạy game với AI mượt mà ngay cả khi đóng gói EXE hoặc không có máy chủ kết nối,",
+                "hệ thống hỗ trợ lưu trữ danh sách API Keys tự xoay vòng (round-robin rotation).",
+                "Các khóa sẽ được lưu trực tiếp vào tệp 'gemini_keys.txt' trong thư mục trò chơi chính."
+            ]
+            dy = 205
+            for line in desc_text:
+                desc_s = self.font_body.render(line, True, COLOR_TEXT_MUTED)
+                self.screen.blit(desc_s, (130, dy))
+                dy += 25
+
+            # Current Registered Keys
+            self.gemini_client.load_keys()
+            active_keys = self.gemini_client.api_keys
+            
+            headers_s = self.font_subtitle.render(f"Danh sách hiện tại: {len(active_keys)} Key(s) đang hoạt động", True, COLOR_ACCENT)
+            self.screen.blit(headers_s, (130, dy + 15))
+            
+            ky = dy + 45
+            if not active_keys:
+                no_key_s = self.font_body.render("Chưa có API Key nào được cài đặt. Hệ thống sẽ dùng mặc định hoặc báo lỗi nếu không tìm thấy key.", True, COLOR_DANGER)
+                self.screen.blit(no_key_s, (130, ky))
+            else:
+                # Show up to 4 keys nicely with dots
+                for idx, k in enumerate(active_keys[:4]):
+                    short_k = k[:12] + "..." + k[-6:] if len(k) > 18 else k
+                    key_surf = self.font_mono.render(f"Key #{idx+1}: {short_k}", True, COLOR_SUCCESS)
+                    self.screen.blit(key_surf, (130, ky))
+                    ky += 25
+                if len(active_keys) > 4:
+                    more_surf = self.font_body.render(f"... và {len(active_keys) - 4} keys khác nữa.", True, COLOR_TEXT_MUTED)
+                    self.screen.blit(more_surf, (130, ky))
+
+            # Input field for adding key
+            label_add = self.font_body.render("Nhập hoặc Dán API Key mới:", True, COLOR_WHITE)
+            self.screen.blit(label_add, (130, 420))
+            self.api_key_input.draw(self.screen)
+
+            # Draw buttons
+            for btn in self.buttons:
+                btn.draw(self.screen)
+
+    def add_api_key(self) -> None:
+        key_text = self.api_key_input.text.strip()
+        if key_text:
+            success = self.gemini_client.save_key(key_text)
+            if success:
+                self.api_key_input.text = ""
+                # Force update of text surface
+                self.api_key_input.txt_surface = self.api_key_input.font.render("", True, (236, 239, 244))
+                print("Gemini API key saved to local list.")
+
+    def clear_api_keys(self) -> None:
+        self.gemini_client.clear_all_keys()
+        print("All custom Gemini API keys cleared from system.")
 
 if __name__ == "__main__":
     app_runner = MathGameApp()
