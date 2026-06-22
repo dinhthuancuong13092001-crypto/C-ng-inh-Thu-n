@@ -92,7 +92,7 @@ app.get('/api/questions', (req, res) => {
 // 2. Generate questions dynamically using Gemini API on the Server
 app.post('/api/generate-questions', async (req, res) => {
   try {
-    const { grade, topic, difficulty, question_count, game_mode } = req.body;
+    const { grade, topic, difficulty, question_count, game_mode, client_api_keys } = req.body;
 
     if (!grade || !topic) {
       return res.status(400).json({ success: false, error: "Missing grade or topic coefficients." });
@@ -102,10 +102,29 @@ app.post('/api/generate-questions', async (req, res) => {
     const mode = game_mode || "normal";
     const diff = difficulty || "medium";
 
-    if (!ai) {
+    let activeAi = ai;
+
+    // Direct support for multiple rotated client-side keys passed in request payload
+    if (client_api_keys && Array.isArray(client_api_keys) && client_api_keys.length > 0) {
+      const cleanKeys = client_api_keys.map((k: any) => String(k).trim()).filter(Boolean);
+      if (cleanKeys.length > 0) {
+        // Rotate keys: pick one at random
+        const chosenKey = cleanKeys[Math.floor(Math.random() * cleanKeys.length)];
+        activeAi = new GoogleGenAI({
+          apiKey: chosenKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            },
+          },
+        });
+      }
+    }
+
+    if (!activeAi) {
       return res.status(500).json({
         success: false,
-        error: "GEMINI_API_KEY is not configured on this workspace. Please set your key in the Secrets dashboard or verify .env file."
+        error: "Hệ thống chưa cấu hình GEMINI_API_KEY. Vui lòng thêm API Key của bạn trong phần Cài đặt nâng cao của ứng dụng để chơi game mượt mà!"
       });
     }
 
@@ -160,7 +179,7 @@ Nếu chủ đề yêu cầu về phân số (Fraction), tất cả câu hỏi p
   ]
 }`;
 
-    const response = await ai.models.generateContent({
+    const response = await activeAi.models.generateContent({
       model: "gemini-3.5-flash",
       contents: prompt,
       config: {

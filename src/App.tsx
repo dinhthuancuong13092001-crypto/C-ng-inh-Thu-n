@@ -414,6 +414,18 @@ export default function App() {
   const [fontSize, setFontSize] = useState<number>(115); // Percentage scale of font size, e.g. 115%
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
 
+  // Custom Gemini API Keys state for packaged EXE/Offline use
+  const [customApiKeys, setCustomApiKeys] = useState<string[]>(() => {
+    try {
+      const stored = localStorage.getItem('custom_api_keys');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [apiKeyTextInput, setApiKeyTextInput] = useState<string>("");
+
   // App logical states
   const [questionSets, setQuestionSets] = useState<QuestionSet[]>([]);
   const [scores, setScores] = useState<ScoreRecord[]>([]);
@@ -543,6 +555,21 @@ export default function App() {
       setAiCustomTopic(defaultTopic);
     }
   }, [grade]);
+
+  // Synchronize custom api keys when settings modal opens
+  useEffect(() => {
+    if (showSettingsModal) {
+      try {
+        const stored = localStorage.getItem('custom_api_keys');
+        const arr = stored ? JSON.parse(stored) : [];
+        if (Array.isArray(arr)) {
+          setApiKeyTextInput(arr.join('\n'));
+        }
+      } catch (e) {
+        setApiKeyTextInput("");
+      }
+    }
+  }, [showSettingsModal]);
 
   // Load scores & available questions on boot
   const loadSystemData = async () => {
@@ -1053,6 +1080,157 @@ export default function App() {
     }
   };
 
+  const handleSaveSettings = (customKeysStr: string) => {
+    const cleanKeys = customKeysStr.split('\n').map(k => k.trim()).filter(Boolean);
+    setCustomApiKeys(cleanKeys);
+    localStorage.setItem('custom_api_keys', JSON.stringify(cleanKeys));
+    setShowSettingsModal(false);
+  };
+
+  // Direct REST call to Google Gemini API for offline/desktop-native mode
+  const generateQuestionsClientSide = async (
+    apiKey: string,
+    targetGrade: string,
+    targetTopic: string,
+    diff: string,
+    count: number,
+    mode: string
+  ) => {
+    // Standard recommended model for general reasoning / speedy generation
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+
+    const systemInstructionText = `Bạn là MathGame AI Generator, chuyên gia tinh hoa về giáo dục toán học tiểu học và trung học.
+Nhiệm vụ tối thượng của bạn là xây dựng bộ câu hỏi bám sát 100% theo đúng chủ đề "${targetTopic}" yêu cầu.
+Yêu cầu bắt buộc tuyệt đối:
+- Chủ đề là: "${targetTopic}". Bạn phải dùng toàn bộ chuyên môn toán học để sinh ra bộ câu hỏi thuộc đúng chủ đề "${targetTopic}" này. Tuyệt đối KHÔNG tự ý đổi sang chủ đề khác hoặc đơn giản hóa nó thành các số tự nhiên thông thường nếu chủ đề yêu cầu về phân số.
+- Nếu chủ đề chứa từ khóa liên quan đến "phân số" (hoặc fractions, dfrac, a/b): TẤT CẢ các câu hỏi sản sinh ra BẮT BUỘC phải là phân số. Tất cả phân số nằm trong câu hỏi, các đáp án lựa chọn (choices), đáp án đúng (correct_answer) và lời giải (explanation) bạt ngàn PHẢI được viết dưới định dạng LaTeX là \\dfrac{a}{b}. Tuyệt đối không dùng gạch chéo / hay số tự nhiên thường nếu chủ đề là phân số. Ví dụ: \\dfrac{3}{5} thay vì 3/5.
+- Mức độ phức tạp: Định hướng phù hợp cho học sinh lớp ${targetGrade}.
+- Độ khó là: ${diff}.
+- Không tạo câu hỏi trùng lặp hoặc mập mờ.
+- Chỉ duy nhất 1 câu trả lời là chính xác trong danh sách choices.
+- choices có đúng 4 phần tử dạng chuỗi.
+- Đáp án sai phải có tính bẫy toán học gợi nhớ quy tắc đúng sai (ví dụ nhầm cộng tử cộng mẫu, nhầm dấu, v.v.).
+- Có giải thích ngắn gọn, xúc tích bằng tiếng Việt trong trường 'explanation'.
+- Nếu game_mode là 'speed', câu hỏi phải ngắn, tính nhẩm nhanh dễ nhìn.
+- Nếu game_mode là 'survival', câu hỏi vừa sức và tăng dần áp lực.
+- Trả về cấu trúc JSON hợp lệ hoàn toàn. KHÔNG viết các đoạn giải thích dông dài ngoài khối JSON.`;
+
+    const promptText = `Hãy tạo danh sách câu hỏi toán học theo JSON Schema nghiêm ngặt sau.
+Thông số yêu cầu:
+- Khối lớp: "${targetGrade}"
+- Chủ đề: "${targetTopic}"
+- Độ khó: "${diff}"
+- Số lượng câu hỏi: ${count}
+- Chế độ chơi: "${mode}"
+
+Nếu chủ đề yêu cầu về Phân Số, tất cả câu hỏi phải biểu diễn dưới dạng "\\dfrac{tử}{mẫu}".
+
+Cấu trúc JSON bắt buộc:
+{
+  "metadata": {
+    "grade": "${targetGrade}",
+    "topic": "${targetTopic}",
+    "difficulty": "${diff}",
+    "game_mode": "${mode}",
+    "language": "vi"
+  },
+  "questions": [
+    {
+      "id": 1,
+      "grade": ${parseInt(targetGrade) || 3},
+      "topic": "${targetTopic}",
+      "difficulty": "${diff}",
+      "question": "Tính kết quả: \\dfrac{2}{7} + \\dfrac{3}{7} = ?",
+      "choices": ["\\dfrac{5}{7}", "\\dfrac{5}{14}", "\\dfrac{6}{7}", "\\dfrac{1}{7}"],
+      "correct_answer": "\\dfrac{5}{7}",
+      "explanation": "Cộng hai phân số cùng mẫu số: Ta cộng hai tử số và giữ nguyên mẫu số.",
+      "reward_points": 15,
+      "time_limit_seconds": 25
+    }
+  ]
+}`;
+
+    const payload = {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: promptText }
+          ]
+        }
+      ],
+      systemInstruction: {
+        parts: [
+          { text: systemInstructionText }
+        ]
+      },
+      generationConfig: {
+        temperature: 0.8,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            metadata: {
+              type: "OBJECT",
+              properties: {
+                grade: { type: "STRING" },
+                topic: { type: "STRING" },
+                difficulty: { type: "STRING" },
+                game_mode: { type: "STRING" },
+                language: { type: "STRING" }
+              },
+              required: ["grade", "topic", "difficulty", "game_mode", "language"]
+            },
+            questions: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  id: { type: "INTEGER" },
+                  grade: { type: "INTEGER" },
+                  topic: { type: "STRING" },
+                  difficulty: { type: "STRING" },
+                  question: { type: "STRING" },
+                  choices: {
+                    type: "ARRAY",
+                    items: { type: "STRING" }
+                  },
+                  correct_answer: { type: "STRING" },
+                  explanation: { type: "STRING" },
+                  reward_points: { type: "INTEGER" },
+                  time_limit_seconds: { type: "INTEGER" }
+                },
+                required: ["id", "grade", "topic", "difficulty", "question", "choices", "correct_answer", "explanation", "reward_points", "time_limit_seconds"]
+              }
+            }
+          },
+          required: ["metadata", "questions"]
+        }
+      }
+    };
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Google API Error (${response.status}): ${errText}`);
+    }
+
+    const jsonResult = await response.json();
+    const candidateText = jsonResult.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!candidateText) {
+      throw new Error("Không giải mã được cấu trúc phản hồi từ máy chủ Google Gemini.");
+    }
+
+    return JSON.parse(candidateText.trim());
+  };
+
   // Trigger AI Question Generation using Gemini API
   const generateQuestionsWithAI = async (gameKeyToLaunch?: string) => {
     setGenLoading(true);
@@ -1073,31 +1251,81 @@ export default function App() {
       }
       log(`Đang gầy dựng Prompt và chuẩn bị gửi lên hệ sinh thái Gemini...`);
 
-      const res = await fetch('/api/generate-questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          grade: grade,
-          topic: aiCustomTopic,
-          difficulty: difficulty,
-          question_count: aiQuestionCount,
-          game_mode: gameMode
-        })
-      });
+      let data: any = null;
+      let generateMethod = "Máy chủ local";
 
-      log("Đang truyền dữ liệu lên máy chủ dịch vụ /api/generate-questions...");
-      log("Mô hình AI 'gemini-3.5-flash' đang biên soạn biểu thức học thuật chuẩn sư phạm...");
+      try {
+        log("Đang truyền dữ liệu lên máy chủ dịch vụ /api/generate-questions...");
+        
+        const res = await fetch('/api/generate-questions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            grade: grade,
+            topic: aiCustomTopic,
+            difficulty: difficulty,
+            question_count: aiQuestionCount,
+            game_mode: gameMode,
+            client_api_keys: customApiKeys // Pass private key lists for server-side rotate support
+          })
+        });
 
-      const data = await res.json();
+        if (res.ok) {
+          data = await res.json();
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || `Phản hồi lỗi máy chủ: ${res.status}`);
+        }
+      } catch (backendError: any) {
+        log(`[Hệ thống] Không kết nối được đến máy chủ (/api/generate-questions).`);
+        
+        // Offline key list fallback logic
+        if (customApiKeys && customApiKeys.length > 0) {
+          log("⚠️ [Ngoại tuyến/EXE] Phát hiện danh sách API Key thủ công. Tiến hành kích hoạt chế độ tự động gọi AI trực tiếp từ trình duyệt...");
+          
+          // Random select for round-robin rotation
+          const chosenKey = customApiKeys[Math.floor(Math.random() * customApiKeys.length)];
+          const shortenedKey = chosenKey.substring(0, 8) + "..." + chosenKey.substring(chosenKey.length - 4);
+          log(`🔑 Sử dụng API Key: ${shortenedKey}`);
+          
+          try {
+            const clientResult = await generateQuestionsClientSide(
+              chosenKey,
+              grade,
+              aiCustomTopic,
+              difficulty,
+              aiQuestionCount,
+              gameMode
+            );
+            
+            data = {
+              success: true,
+              filename: `offline_client_generated_${Date.now()}.json`,
+              dataset: clientResult
+            };
+            generateMethod = "Trực tiếp trình duyệt (Client-side API)";
+          } catch (clientError: any) {
+            console.error(clientError);
+            throw new Error(`Cả máy chủ và gọi Gemini API trực tiếp đều thất bại. Chi tiết lỗi API: ${clientError.message || clientError}`);
+          }
+        } else {
+          throw backendError;
+        }
+      }
 
-      if (data.success) {
-        log(`Phục chế thành công! Đã ghi file học thuật: ${data.filename}`);
+      if (data && data.success) {
+        log(`Phục chế thành công! Phương thức: ${generateMethod}`);
         log(`Xác thực cấu trúc JSON: Toàn bộ 4 đáp án đa lựa chọn hợp lệ!`);
         log(`Đang đồng bộ thực thể học liệu vào hệ thống...`);
         setGenResult(data.dataset);
         
-        // Reload questions
-        await loadSystemData();
+        // Reload questions list (only if backend is active, safe to ignore on complete offline)
+        try {
+          await loadSystemData();
+        } catch (e) {
+          // ignore
+        }
+        
         // pre-set active topic so game launches immediately
         setTopic(aiCustomTopic);
         setQuestionSource('ai');
@@ -2491,6 +2719,40 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Cấu hình danh sách API Key phục vụ cho file EXE hoặc Offline */}
+                <div className="space-y-2 p-4 bg-violet-50/50 border border-violet-100 rounded-2xl">
+                  <label className="text-xs font-bold text-violet-900/90 uppercase tracking-wider block">
+                    🔑 API Key Cho EXE / Offline
+                  </label>
+                  
+                  <p className="text-[10px] text-slate-500 font-medium leading-relaxed">
+                    Khi đóng gói thành file chạy máy tính (.exe) hoặc chạy ngoại tuyến không có kết nối máy chủ local, hãy dán danh sách <strong>Gemini API Key</strong> của bạn tại đây (mỗi dòng một key). Ứng dụng sẽ tự động luân phiên xoay vòng ngẫu nhiên để tối ưu hóa hạn ngạch cuộc gọi!
+                  </p>
+
+                  <textarea
+                    rows={3}
+                    value={apiKeyTextInput}
+                    onChange={(e) => setApiKeyTextInput(e.target.value)}
+                    placeholder="Nhập/Dán API Key tại đây (Ví dụ: AIzaSy...)&#10;Mỗi key đặt ở một dòng riêng biệt"
+                    className="w-full p-2.5 bg-white border border-violet-200 focus:border-violet-400 rounded-xl text-xs font-mono text-violet-950 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-200 transition-all font-semibold"
+                  />
+
+                  <div className="flex justify-between items-center text-[10px] font-bold">
+                    <span className="text-violet-700">
+                      Đã ghi nhận: {apiKeyTextInput.split('\n').map(k => k.trim()).filter(Boolean).length} Key(s)
+                    </span>
+                    {apiKeyTextInput.trim() !== "" && (
+                      <button
+                        type="button"
+                        onClick={() => setApiKeyTextInput("")}
+                        className="text-rose-500 hover:text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Xóa tất cả
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {/* Source selections indicators */}
                 <div className="p-4 bg-gradient-to-r from-sky-50 to-blue-50 border border-sky-100 rounded-2xl flex items-center justify-between">
                   <div>
@@ -2507,7 +2769,7 @@ export default function App() {
               <div className="px-6 py-4 bg-slate-50 border-t border-slate-100/80 flex items-center justify-end">
                 <button
                   type="button"
-                  onClick={() => setShowSettingsModal(false)}
+                  onClick={() => handleSaveSettings(apiKeyTextInput)}
                   className="px-5 py-2 text-xs font-black text-white bg-sky-600 hover:bg-sky-700 rounded-xl transition-all shadow-md hover:shadow-lg cursor-pointer"
                 >
                   Xác nhận & Hoàn tất
