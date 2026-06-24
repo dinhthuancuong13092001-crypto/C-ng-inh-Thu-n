@@ -1207,7 +1207,12 @@ Cấu trúc JSON bắt buộc:
       }
     };
 
-    const modelsToTry = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-3.5-flash"];
+    const modelsToTry = [
+      "gemini-2.0-flash",
+      "gemini-1.5-flash",
+      "gemini-2.5-flash",
+      "gemini-3.5-flash"
+    ];
     let lastError: Error | null = null;
 
     for (const modelName of modelsToTry) {
@@ -1432,106 +1437,106 @@ Cấu trúc JSON bắt buộc:
         className={
           isFullscreen
             ? "fixed inset-0 bg-slate-950 z-[9999] flex flex-col p-4 md:p-6 overflow-y-auto"
-            : "bg-slate-950 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl relative"
+            : "bg-slate-950 border border-slate-800 rounded-3xl overflow-y-auto shadow-2xl relative max-h-[92vh] md:max-h-none"
         }
       >
         {/* Game State Header */}
-        <div className="bg-slate-900 px-6 py-4 flex flex-wrap items-center justify-between border-b border-slate-800 rounded-t-2xl">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-xl">
-              <Gamepad2 className="w-5 h-5 animate-pulse" />
+        <div className="bg-slate-900 px-4 py-2 flex flex-wrap items-center justify-between border-b border-slate-800 rounded-t-2xl gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 bg-indigo-500/10 text-indigo-400 rounded-lg">
+              <Gamepad2 className="w-4 h-4 animate-pulse" />
             </div>
             <div>
-              <span className="text-xs font-mono font-bold text-indigo-500 tracking-wider">GAME CHƠI THỬ TRÊN WEB</span>
-              <h4 className="text-lg font-bold text-white flex items-center gap-2">
+              <span className="text-[10px] font-mono font-bold text-indigo-500 tracking-wider block leading-tight">GAME CHƠI THỬ TRÊN WEB</span>
+              <h4 className="text-sm font-bold text-white flex items-center gap-1.5 leading-none">
                 {gameLabels[selectedGame]}
-                <span className="text-xs font-semibold px-2 py-0.5 bg-slate-800 border border-slate-700 rounded text-slate-300">
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded text-slate-300">
                   Lớp {grade}
                 </span>
               </h4>
             </div>
           </div>
 
-          <div className="flex items-center gap-6 text-sm font-semibold flex-wrap">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center gap-4 text-xs font-semibold flex-wrap">
+            <div className="flex items-center gap-1.5">
               <span className="text-slate-500">Điểm:</span>
-              <span className="text-yellow-400 font-mono text-lg">{scoreCount}</span>
+              <span className="text-yellow-400 font-mono text-base">{scoreCount}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <span className="text-slate-500">Chuỗi:</span>
-              <span className="text-teal-400 font-mono text-lg">x{streakCount}</span>
+              <span className="text-teal-400 font-mono text-base">x{streakCount}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <span className="text-slate-400">Sai sót:</span>
-              <div className="flex gap-1">
+              <div className="flex gap-0.5">
                 {[1, 2, 3].map((heart) => (
-                  <span key={heart} className={`text-sm ${heart <= wrongCount ? 'opacity-30' : 'text-red-500'}`}>❤️</span>
+                  <span key={heart} className={`text-xs ${heart <= wrongCount ? 'opacity-30' : 'text-red-500'}`}>❤️</span>
                 ))}
               </div>
             </div>
-            <div className="flex items-center gap-2 bg-slate-800/80 px-2.5 py-1 rounded-xl border border-slate-700/80">
-              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">CỠ CHỮ:</span>
+            <div className="flex items-center gap-1.5 bg-slate-800/80 px-2 py-0.5 rounded-lg border border-slate-700/80">
+              <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">CỠ CHỮ:</span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setFontSize(prev => Math.max(50, prev - 10))}
-                  className="w-6 h-6 flex items-center justify-center text-xs font-black text-slate-400 hover:text-white hover:bg-slate-700/60 rounded cursor-pointer"
+                  onClick={() => setFontSize(prev => Math.max(20, prev - 10))}
+                  className="w-5 h-5 flex items-center justify-center text-[10px] font-black text-slate-400 hover:text-white hover:bg-slate-700/60 rounded cursor-pointer"
                   title="Giảm 10%"
                 >
                   -
                 </button>
-                <div className="flex items-center gap-0.5 bg-slate-900 border border-slate-700 px-1.5 py-0.5 rounded">
+                <div className="flex items-center gap-0.5 bg-slate-900 border border-slate-700 px-1 py-0.5 rounded">
                   <input
                     type="number"
-                    min="50"
+                    min="20"
                     max="250"
                     step="5"
                     value={fontSize}
                     onChange={(e) => {
                       const val = parseInt(e.target.value, 10);
                       if (!isNaN(val)) {
-                        setFontSize(Math.min(250, Math.max(50, val)));
+                        setFontSize(Math.min(250, Math.max(20, val)));
                       }
                     }}
-                    className="w-10 text-center text-xs font-bold text-teal-400 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-8 text-center text-[11px] font-bold text-teal-400 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
-                  <span className="text-[10px] font-bold text-slate-500">%</span>
+                  <span className="text-[9px] font-bold text-slate-500">%</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setFontSize(prev => Math.min(250, prev + 10))}
-                  className="w-6 h-6 flex items-center justify-center text-xs font-black text-slate-400 hover:text-white hover:bg-slate-700/60 rounded cursor-pointer"
+                  className="w-5 h-5 flex items-center justify-center text-[10px] font-black text-slate-400 hover:text-white hover:bg-slate-700/60 rounded cursor-pointer"
                   title="Tăng 10%"
                 >
                   +
                 </button>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={toggleFullscreen}
-                className="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 duration-200 border border-slate-700 text-slate-300 rounded-lg flex items-center gap-1.5 cursor-pointer hover:text-white"
+                className="text-[10px] px-2 py-1 bg-slate-800 hover:bg-slate-700 duration-205 border border-slate-700 text-slate-300 rounded-md flex items-center gap-1 cursor-pointer hover:text-white"
                 title={isFullscreen ? "Thu nhỏ màn hình" : "Phóng to toàn màn hình"}
               >
                 {isFullscreen ? (
                   <>
-                    <Minimize2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <Minimize2 className="w-3 h-3 text-indigo-400" />
                     <span>Thu nhỏ</span>
                   </>
                 ) : (
                   <>
-                    <Maximize2 className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>Toàn màn hình</span>
+                    <Maximize2 className="w-3 h-3 text-indigo-400" />
+                    <span>Màn hình</span>
                   </>
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedGame(null)}
-                className="text-xs px-3 py-1.5 bg-rose-950/40 hover:bg-rose-900 border border-rose-900/65 text-rose-350 rounded-lg duration-200 cursor-pointer"
+                className="text-[10px] px-2 py-1 bg-rose-950/40 hover:bg-rose-900 border border-rose-900/65 text-rose-350 rounded-md duration-200 cursor-pointer"
               >
-                Thoát Game
+                Thoát
               </button>
             </div>
           </div>
@@ -2009,6 +2014,20 @@ Cấu trúc JSON bắt buộc:
                   customQuestionTime={questionTimeLimit}
                   fontSize={fontSize}
                   isFullscreen={isFullscreen}
+                  grade={grade}
+                  setGrade={setGrade}
+                  topic={topic}
+                  setTopic={setTopic}
+                  difficulty={difficulty}
+                  setDifficulty={setDifficulty}
+                  questionSource={questionSource}
+                  setQuestionSource={setQuestionSource}
+                  aiCustomTopic={aiCustomTopic}
+                  setAiCustomTopic={setAiCustomTopic}
+                  aiQuestionCount={aiQuestionCount}
+                  setAiQuestionCount={setAiQuestionCount}
+                  generateQuestionsWithAI={generateQuestionsWithAI}
+                  genLoading={genLoading}
                 />
               ) : (
                 <>

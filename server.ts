@@ -201,7 +201,13 @@ Nếu chủ đề yêu cầu về phân số (Fraction), tất cả câu hỏi p
       });
 
       // Thử dùng model tối tân hoặc model fallback thông dụng để tối ưu hoá khả năng sống sót của cuộc gọi
-      const modelsToTry = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"];
+      const modelsToTry = [
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+        "gemini-2.5-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite"
+      ];
       
       let keySucceeded = false;
       for (const modelToTry of modelsToTry) {
